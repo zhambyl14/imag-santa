@@ -1,0 +1,72 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Room IDs are high-entropy invitation tokens. Listing rooms is never allowed.
+    match /organizers/{uid} {
+      allow get: if request.auth != null && request.auth.uid == uid;
+    }
+    match /rooms/{room} {
+      function phoneKey() {
+        return request.auth.token.email.split('@')[0];
+      }
+      function participant() {
+        return request.auth != null
+          && request.auth.token.email.matches('^[a-f0-9]{64}@[a-f0-9]{20}[.]join[.]imag-santa[.]invalid$');
+      }
+      function organizer() {
+        return request.auth != null &&
+          get(/databases/$(database)/documents/organizers/$(request.auth.uid)).data.room == room;
+      }
+      function isJoin() {
+        let uid = request.auth.uid;
+        let before = resource.data.members;
+        let after = request.resource.data.members;
+        return participant()
+          && !(uid in before)
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['members'])
+          && after is map && after.diff(before).affectedKeys().hasOnly([uid])
+          && after[uid] is string && after[uid].size() <= 36
+          && after[uid].matches("^[\\p{L}][\\p{L}\\p{M} .'’\\-]*$")
+          && !before.values().hasAny([after[uid]])
+          && getAfter(/databases/$(database)/documents/rooms/$(room)/phones/$(phoneKey())).data.uid == uid;
+      }
+      function organizerChange() {
+        let next = request.resource.data;
+        let delta = next.members.diff(resource.data.members);
+        return organizer() && (
+          (next.diff(resource.data).affectedKeys().hasOnly(['state']) && next.state == 'drawn'
+            && resource.data.members.size() >= 2)
+          || (next.diff(resource.data).affectedKeys().hasOnly(['members'])
+            && delta.addedKeys().size() == 0 && delta.changedKeys().size() == 0
+            && delta.removedKeys().size() == 1)
+        );
+      }
+      allow get: if true;
+      allow update: if request.auth != null && resource.data.state == 'open'
+        && (isJoin() || organizerChange());
+
+      match /phones/{hash} {
+        allow get: if participant() && phoneKey() == hash;
+        allow create: if participant() && phoneKey() == hash
+          && request.resource.data.keys().hasOnly(['uid'])
+          && request.resource.data.uid == request.auth.uid
+          && get(/databases/$(database)/documents/rooms/$(room)).data.state == 'open'
+          && request.auth.uid in getAfter(/databases/$(database)/documents/rooms/$(room)).data.members;
+      }
+
+      match /gifts/{giver} {
+        function validGift() {
+          let path = /databases/$(database)/documents/rooms/$(room);
+          let game = get(path).data;
+          let gift = request.resource.data;
+          return game.state == 'open' && getAfter(path).data.state == 'drawn'
+            && gift.keys().hasOnly(['to']) && gift.to is string
+            && giver in game.members && gift.to in game.members && giver != gift.to;
+        }
+        allow create: if organizer() && validGift();
+        allow get: if request.auth != null && request.auth.uid == giver
+          && get(/databases/$(database)/documents/rooms/$(room)).data.state == 'drawn';
+      }
+    }
+  }
+}

@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="kk">
+  <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="theme-color" content="#971327">
+    <meta name="referrer" content="no-referrer">
+    <meta name="robots" content="noindex,nofollow">
+    <meta name="description" content="Мұсаевтар әулетінің жаңа жылдық Құпия Санта ойыны.">
+    <title>iMag SANTA · Мұсаевтар әулеті</title>
+    <link rel="icon" type="image/svg+xml" href="./gift.svg">
+    <link rel="preload" as="image" href="./santa.webp">
+    <link rel="stylesheet" href="/src/style.css">
+  </head>
+  <body>
+    <div id="snow" aria-hidden="true"></div>
+    <div class="page">
+      <header>
+        <div class="brand"><img src="./gift.svg" width="42" height="42" alt="">Мұсаевтар әулеті</div>
+        <nav aria-label="Ойын мәзірі">
+          <button type="button" id="rules" aria-label="Ойын ережесі"><i data-lucide="circle-help"></i><span>Ойын ережесі</span></button>
+          <button type="button" id="host"><i data-lucide="lock-keyhole"></i><span>Әкімші</span></button>
+        </nav>
+      </header>
+      <main>
+        <section class="hero" aria-labelledby="title">
+          <div class="intro">
+            <div class="kicker"><i data-lucide="snowflake"></i> Құпия Санта <i data-lucide="snowflake"></i></div>
+            <h1 id="title">iMag <span>SANTA</span></h1>
+            <p>Сыйлық сыйла, құпияны сақта!</p>
+          </div>
+          <img class="santa" src="./santa.webp" fetchpriority="high" width="1200" height="800" alt="Қол бұлғаған Аяз ата мен сыйлық ұстаған бұғы">
+        </section>
+        <div id="notice" role="status" hidden></div>
+        <section id="controls" class="controls" hidden aria-label="Әкімші панелі"></section>
+        <div class="panels">
+          <section class="card" id="account" aria-label="Ойынға қатысу">
+            <div class="waiting">Жүктелуде…</div>
+          </section>
+          <section class="card participants" aria-labelledby="participants-title">
+            <div class="panel-header">
+              <h2 id="participants-title"><i data-lucide="users-round"></i>Қатысушылар <span aria-live="polite" id="count">0</span></h2>
+              <button type="button" id="share" class="soft" hidden><i data-lucide="link-2"></i>Шақыру</button>
+            </div>
+            <div id="roster"></div>
+          </section>
+        </div>
+      </main>
+      <footer><i data-lucide="snowflake"></i> Жаңа жыл құтты болсын! <i data-lucide="snowflake"></i></footer>
+    </div>
+    <dialog aria-labelledby="modal-title">
+      <button type="button" class="close" aria-label="Жабу"><i data-lucide="x"></i></button>
+      <div id="modal"></div>
+    </dialog>
+    <div id="toast" role="status" hidden></div>
+    <noscript>Ойынға қатысу үшін JavaScript қосыңыз.</noscript>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>
