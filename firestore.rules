@@ -110,6 +110,53 @@ service cloud.firestore {
           && request.auth.uid in getAfter(/databases/$(database)/documents/rooms/$(room)).data.members;
       }
 
+      function inGame() {
+        let phone = phoneRecord();
+        return phone.get('activeUid', phone.uid) == request.auth.uid
+          && phone.uid in get(/databases/$(database)/documents/rooms/$(room)).data.members;
+      }
+      function canEdit(owner) {
+        return participant() && inGame() && phoneRecord().uid == owner;
+      }
+      match /profiles/{owner} {
+        function validProfile() {
+          let p = request.resource.data;
+          let a = p.get('avatar', -1);
+          return p.keys().hasOnly(['avatar','count','version'])
+            && ((a is int && a >= -1 && a < 12) || (a is bytes && a.size() <= 30000))
+            && ((!('count' in p) && !('version' in p)) ||
+                (p.count is int && p.count >= 0 && p.count <= 3 && p.version is int));
+        }
+        function synced() {
+          let p = request.resource.data;
+          let wishes = getAfter(/databases/$(database)/documents/rooms/$(room)/wishes/$(owner)).data;
+          return p.count == wishes.items.size() && p.version == wishes.version;
+        }
+        allow read: if participant() && inGame();
+        allow create: if canEdit(owner) && validProfile() && (!('count' in request.resource.data) || synced());
+        allow update: if canEdit(owner) && validProfile()
+          && (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['avatar']) || synced());
+      }
+      match /wishes/{owner} {
+        function validItem(item) {
+          return item is map && item.keys().hasOnly(['photo','text'])
+            && item.photo is bytes && item.photo.size() > 0 && item.photo.size() <= 250000
+            && item.text is string && item.text.size() <= 400;
+        }
+        function validWishes() {
+          let w = request.resource.data;
+          let p = getAfter(/databases/$(database)/documents/rooms/$(room)/profiles/$(owner)).data;
+          return w.keys().hasOnly(['items','version']) && w.items is list
+            && w.items.size() <= 3 && w.items.size() == p.count && w.version == p.version
+            && (w.items.size() < 1 || validItem(w.items[0]))
+            && (w.items.size() < 2 || validItem(w.items[1]))
+            && (w.items.size() < 3 || validItem(w.items[2]));
+        }
+        allow get: if participant() && inGame()
+          && owner in get(/databases/$(database)/documents/rooms/$(room)).data.members;
+        allow create: if canEdit(owner) && validWishes() && request.resource.data.version == 1;
+        allow update: if canEdit(owner) && validWishes() && request.resource.data.version == resource.data.version + 1;
+      }
       match /gifts/{giver} {
         function validGift() {
           let path = /databases/$(database)/documents/rooms/$(room);

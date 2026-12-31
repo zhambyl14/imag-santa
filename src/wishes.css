@@ -1,0 +1,63 @@
+.avatar { overflow:hidden }
+.avatar img,.avatar .felt { width:100%;height:100%;display:block;object-fit:cover }
+.avatar:has(img),.avatar:has(.felt) { display:block }
+.felt { background:url('/avatars.webp') 0 0/400% 300% no-repeat }
+.member-row { display:flex;align-items:center;flex:1;min-width:0;gap:9px;text-align:left;padding:5px 0;min-height:50px;border-radius:12px }
+button.member-row:hover { background:#f9eee3 }
+.member-row .wish-count { margin-left:auto;display:flex;align-items:center;gap:3px;font-size:13px;color:var(--red) }
+.wish-count svg { width:15px;fill:currentColor }
+.wish-count svg:last-child { fill:none;color:#a08b80 }
+#profile-avatar { position:relative;display:flex;margin:0 auto 14px;border-radius:50% }
+#profile-avatar .avatar,.avatar-preview .avatar { width:84px;height:84px;margin:0;font-size:32px;border:3px solid #fff;box-shadow:0 2px 12px #72231422 }
+#profile-avatar>span:last-child { position:absolute;bottom:-1px;right:-4px;display:grid;place-items:center;width:32px;height:32px;color:white;border-radius:50%;background:var(--green);border:2px solid var(--paper) }
+#profile-avatar svg { width:16px }
+#account .center h2 { margin-bottom:6px }
+button.wishes-button { width:100%;margin-top:10px;min-height:48px;border-radius:14px;font-size:16px;color:var(--red);border-color:#c928412e;background:#fae8e2 }
+button.wishes-button:hover { background:#f7d9d4 }
+dialog.personal { width:min(460px,94vw);padding:0;overflow:hidden }
+dialog.personal[open] { display:flex;flex-direction:column;max-height:91dvh }
+.personal header { padding:22px 54px 12px 22px;flex:none }
+.personal h2 { margin:0;overflow-wrap:anywhere;font-size:23px }
+.personal .close { top:16px }
+.wish-body { padding:0 22px 6px;overflow:auto;overscroll-behavior:contain;min-height:0 }
+.wish-bar { flex:none;padding:0 22px 20px }
+.wish-bar .primary { margin-top:12px }
+.personal .privacy { font-size:14px;line-height:1.4;margin:5px 0 12px }
+.avatar-preview { display:grid;place-items:center;margin:0 auto 16px }
+.avatar-grid { display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-bottom:16px }
+.avatar-grid button { border:2px solid transparent;border-radius:50%;padding:2px }
+.avatar-grid .avatar { width:100%;height:auto;aspect-ratio:1 }
+.avatar-grid button[aria-pressed=true] { border-color:var(--green) }
+.own-photo { width:100%;min-height:46px }
+.initial-avatar { display:flex;margin:14px auto;color:var(--red) }
+.initial-avatar+.privacy { text-align:center;margin-bottom:0 }
+.add-photo { display:flex;gap:9px;background:#f0f6ed;color:var(--green);border:1.5px dashed #8ab2a0;border-radius:15px;padding:14px;width:100%;margin-top:10px;font-size:16px }
+.add-photo.first { min-height:135px;flex-direction:column }
+.add-photo.first svg { width:32px;height:32px }
+.add-photo:hover { background:#e4efdf }
+.wish-edit { display:flex;gap:12px;padding:12px 0;border-top:1px dashed #e2d4c3 }
+.wish-fields { min-width:0;flex:1 }
+.wish-fields>div { display:flex;align-items:center;justify-content:space-between }
+.wish-fields textarea { width:100%;font:inherit;font-weight:620;font-size:16px;color:var(--ink);resize:vertical;border-radius:12px;border:1px solid #e1d6c8;padding:9px;background:#fff;min-height:74px }
+.wish-fields .drop { color:var(--red);padding:8px }
+.wish-fields svg { width:16px;height:16px }
+.wish-image { position:relative;border-radius:13px;overflow:hidden;background:#f3ebdf;width:100%;display:flex }
+.wish-image img { width:100%;height:auto;max-height:48dvh;object-fit:contain }
+.wish-image svg { position:absolute;bottom:6px;right:6px;width:26px;height:26px;background:#31211fb3;color:white;border-radius:50%;padding:5px }
+.wish-edit .wish-image { width:31%;height:112px;flex:none }
+.wish-edit img { height:100%;object-fit:cover }
+.wish-read p { color:var(--ink);white-space:pre-wrap;overflow-wrap:anywhere;font-size:16px;font-weight:700 }
+.wish-read+.wish-read { border-top:1px dashed #e2d4c3;margin-top:16px;padding-top:16px }
+dialog.photo-zoom { width:98vw;max-width:98vw;max-height:96dvh;border:0;padding:0;background:transparent;border-radius:12px }
+.photo-zoom img { display:block;width:100%;height:94dvh;object-fit:contain }
+.photo-zoom::backdrop { background:#170d11eb }
+@media(max-width:435px) {
+  .personal header { padding-left:16px }
+  .personal h2 { font-size:21px }
+  .wish-body,.wish-bar { padding-inline:16px }
+  .avatar-grid { gap:5px }
+  .wish-edit { gap:9px }
+  .wish-fields .text-button { font-size:13px;gap:4px }
+  .wish-fields textarea { font-size:16px }
+  .personal .close { right:12px }
+}

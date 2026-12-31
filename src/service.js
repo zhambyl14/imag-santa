@@ -2,7 +2,7 @@ import {initializeApp} from 'firebase/app'
 import {initializeAuth, browserLocalPersistence, inMemoryPersistence, createUserWithEmailAndPassword,
   signInWithEmailAndPassword, signOut, onAuthStateChanged, deleteUser} from 'firebase/auth'
 import {getFirestore, doc, getDocFromServer, runTransaction, onSnapshot, FieldPath, serverTimestamp, updateDoc,
-  collection, query, where} from 'firebase/firestore'
+  collection, query, where, setDoc, Bytes} from 'firebase/firestore'
 import config from './firebase.json'
 import {accountEmail, checkName, draw, makeCode, memberFor, recoveryMs, pendingRecoveries} from './game.js'
 
@@ -234,4 +234,33 @@ export async function reveal(room,member) {
   const snap = await getDocFromServer(doc(ref(room),'gifts',member))
   if (!snap.exists() || auth.currentUser?.uid !== user.uid) throw Error('Нәтиже табылмады.')
   return snap.data().to
+}
+
+// Roster listeners receive only avatars and counts. Full photos load on demand.
+export function watchProfiles(room,update,fail) {
+  return onSnapshot(collection(ref(room),'profiles'),snapshot=>{
+    const profiles=new Map()
+    for(const d of snapshot.docs) {
+      const {avatar=-1,count=0}=d.data()
+      profiles.set(d.id,{avatar:avatar instanceof Bytes ? jpegUrl(avatar) : avatar,count})
+    }
+    update(profiles)
+  },fail)
+}
+const jpegUrl=bytes=>'data:image/jpeg;base64,'+bytes.toBase64()
+export function saveAvatar(room,member,avatar) {
+  return setDoc(doc(ref(room),'profiles',member),{avatar},{merge:true})
+}
+export async function loadWishes(room,member) {
+  const snapshot=await getDocFromServer(doc(ref(room),'wishes',member))
+  return snapshot.data() || {items:[],version:0}
+}
+export function saveWishes(room,member,items,version) {
+  const profile=doc(ref(room),'profiles',member)
+  return runTransaction(db,async tx=>{
+    const current=(await tx.get(profile)).data()?.version ?? 0
+    if (current!==version) throw Error('Қалауыңыз басқа құрылғыда өзгерді. Бетті жауып, қайта ашыңыз.')
+    tx.set(profile,{count:items.length,version:version+1},{merge:true})
+    tx.set(doc(ref(room),'wishes',member),{items,version:version+1})
+  })
 }

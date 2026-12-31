@@ -1,7 +1,8 @@
-import {createIcons, Gift, UsersRound, UserRound, Phone, LockKeyhole, Link2, CircleHelp,
+import {createIcons, Gift, UsersRound, UserRound, Phone, LockKeyhole, Link2, CircleHelp, Camera, Heart, ChevronRight,
   Snowflake, X, ArrowRight, Check, KeyRound, Shuffle, Copy, LogIn, MailOpen, Trash2, Share2} from 'lucide'
 import {normalizeName, phoneNumber, checkName} from './game.js'
 import * as service from './service.js'
+import {avatarNode, chooseAvatar, showWishes, closePersonal} from './wishes.js'
 
 const $ = selector => document.querySelector(selector)
 const dialog = $('dialog')
@@ -17,7 +18,7 @@ const phoneField = field('phone','Телефон нөміріңіз','+7 (___) _
 const errorBox = '<div class="error" role="alert"></div>'
 const submit = (text,symbol,style='') => '<button type="submit" class="primary '+style+'">'+icon(symbol)+text+'</button>'
 const link = (id,text) => '<button type="button" class="text-button" id="'+id+'">'+text+'</button>'
-const drawIcons = () => createIcons({icons:{Gift, UsersRound, UserRound, Phone, LockKeyhole, Link2, CircleHelp,
+const drawIcons = () => createIcons({icons:{Gift, UsersRound, UserRound, Phone, LockKeyhole, Link2, CircleHelp, Camera, Heart, ChevronRight,
   Snowflake, X, ArrowRight, Check, KeyRound, Shuffle, Copy, LogIn, MailOpen, Trash2, Share2}})
 const validRoom = value => /^[a-f0-9]{36}$/.test(value)
 const base = location.origin + location.pathname
@@ -33,6 +34,32 @@ const isHost = () => service.isHost(room)
 const sealed = () => game?.state === 'drawn'
 const memberCount = () => Object.keys(game?.members || {}).length
 const invitation = () => base+'#'+room
+let profileKey,stopProfiles,profiles=new Map()
+function openWishes(member){
+  if(mine() && game.members[member]) showWishes({room,member,name:game.members[member],own:member===uid,toast})
+}
+function updateAvatar(){
+  const button=$('#profile-avatar')
+  if(!button || !mine()) return
+  button.replaceChildren(avatarNode(mine(),0,profiles.get(uid)?.avatar))
+  button.insertAdjacentHTML('beforeend','<span>'+icon('camera')+'</span>')
+  button.onclick=()=>chooseAvatar({room,member:uid,name:mine(),avatar:profiles.get(uid)?.avatar,toast})
+}
+function syncProfiles(){
+  const key=mine()?room+':'+uid:null
+  if(profileKey===key) return
+  stopProfiles?.()
+  closePersonal()
+  profiles=new Map()
+  profileKey=key
+  if(key) stopProfiles=service.watchProfiles(room,data=>{
+    if(profileKey!==key) return
+    profiles=data
+    updateAvatar()
+    renderRoster()
+    drawIcons()
+  },()=>toast('Аватарлар жүктелмеді. Бетті жаңартыңыз.'))
+}
 
 function decorate(){
   const sky = $('#snow')
@@ -314,12 +341,21 @@ function renderRoster(){
   entries.forEach(([id,name],index)=>{
     const li=document.createElement('li')
     const removable = isHost() && !sealed()
-    li.innerHTML='<span class="avatar c'+index%4+'" aria-hidden="true"></span><span class="person"><span></span>'+
-      (id===uid?'<small>Сіз</small>':'')+'</span>'+(removable?'<button class="remove" type="button">'+icon('trash-2')+'</button>':'')
+    const row=document.createElement(mine()?'button':'div')
+    row.className='member-row'
+    const profile=profiles.get(id)
+    row.append(avatarNode(name,index,profile?.avatar))
+    row.insertAdjacentHTML('beforeend','<span class="person"><span></span>'+(id===uid?'<small>Сіз</small>':'')+'</span>')
+    if(mine()) {
+      row.setAttribute('aria-label',id===uid?'Менің қалауым':name+' — қалауын көру')
+      row.onclick=()=>openWishes(id)
+      row.insertAdjacentHTML('beforeend','<span class="wish-count">'+(profile?.count?icon('heart')+profile.count:'')+icon('chevron-right')+'</span>')
+    }
+    li.append(row)
     li.querySelector('.person span').textContent=name
-    li.querySelector('.avatar').textContent=name[0].toUpperCase()
     if(removable){
-      const button=li.querySelector('button')
+      li.insertAdjacentHTML('beforeend','<button class="remove" type="button">'+icon('trash-2')+'</button>')
+      const button=li.querySelector('.remove')
       button.setAttribute('aria-label',name+' есімін өшіру')
       button.onclick=()=>askRemove(id)
     }
@@ -400,12 +436,15 @@ function renderAccount(force=false) {
       }
     })
   } else {
-    box.innerHTML='<div class="center">'+(sealed()?artwork:'<div class="avatar c1">'+icon('check')+'</div>')+
+    box.innerHTML='<div class="center"><button id="profile-avatar" aria-label="Аватарды өзгерту"></button>'+
       '<h2 id="welcome"></h2><strong>'+(sealed()?'Жеребе өтті!':'Сіз тізімдесіз!')+'</strong>'+
       '<p>'+(sealed()?'Кімге сыйлық дайындайтыныңызды біліңіз.':'Бәрі жиналған соң әкімші жеребе өткізеді. Нәтиже осы жерде ашылады.')+'</p>'+
       (sealed()?'<button class="primary" id="reveal">'+icon('gift')+'Кім түсті?</button>':'')+
+      '<button class="secondary wishes-button" id="my-wishes">'+icon('heart')+'Менің қалауым</button>'+
       '<div class="actions">'+(service.myCode()?link('my-code','Жеке кодым'):'')+link('exit','Шығу')+'</div></div>'
     $('#welcome').textContent='Сәлем, '+mine()+'!'
+    updateAvatar()
+    $('#my-wishes').onclick=()=>openWishes(uid)
     if($('#my-code')) $('#my-code').onclick=()=>showCode()
     $('#exit').onclick=askLogout
     if($('#reveal')) $('#reveal').onclick=async e=>{
@@ -413,8 +452,10 @@ function renderAccount(force=false) {
       btn.disabled=true
       try{
         const id=await service.reveal(room,uid)
-        modal('Сізге түскен адам','<div class="center">'+artwork+'<h2 id="recipient"></h2><p>Сіз осы адамның құпия Сантасысыз!</p></div>','Жасыру','lock-keyhole',close)
+        modal('Сізге түскен адам','<div class="center">'+artwork+'<h2 id="recipient"></h2><p>Сіз осы адамның құпия Сантасысыз!</p>'+
+          '<button type="button" class="secondary wishes-button" id="recipient-wishes">'+icon('heart')+'Қалауын көру</button></div>','Жасыру','lock-keyhole',close)
         $('#recipient').textContent=game.members[id]
+        $('#recipient-wishes').onclick=()=>{close();openWishes(id)}
       }catch(err){toast(message(err))}
       finally{btn.disabled=false}
     }
@@ -427,6 +468,7 @@ function askLogout(){
   if($('#before-exit')) $('#before-exit').onclick=()=>showCode()
 }
 function render(force=false){
+  syncProfiles()
   renderAccount(force)
   renderRoster()
   renderControls()
