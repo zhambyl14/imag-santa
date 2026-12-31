@@ -1,6 +1,6 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
-import {checkName, draw, normalizeName, phoneNumber, makeCode, accountEmail} from '../src/game.js'
+import {checkName, draw, normalizeName, phoneNumber, makeCode, accountEmail, memberFor, ticketId} from '../src/game.js'
 
 test('group size, uniqueness and exclusion of self', () => {
   assert.throws(() => draw([]))
@@ -38,4 +38,24 @@ test('Kazakh names and duplicate names', () => {
   assert.throws(() => checkName('<b>',members))
   checkName('Әлия Б.',members)
   checkName('Ғұсман',members)
+})
+
+test('only the current login can use the original seat after each recovery', () => {
+  const phone = {uid:'original'}
+  assert.equal(memberFor('original',phone),'original')
+  assert.equal(memberFor('pending',phone),undefined)
+  for (const activeUid of ['replacement','second']) {
+    const old = phone.activeUid || phone.uid
+    phone.activeUid = activeUid
+    assert.equal(memberFor(old,phone),undefined)
+    assert.equal(memberFor('original',phone),undefined)
+    assert.equal(memberFor(activeUid,phone),'original')
+  }
+})
+test('approval accepts a formatted ticket and rejects private codes and paths', () => {
+  assert.equal(ticketId(' abcd efgh-jk23 '),'ABCDEFGHJK23')
+  for (const value of ['','000000000000','ABCD/EFGHABCD','ABCDEFGHJKL',makeCode()])
+    assert.throws(()=>ticketId(value))
+  const ticket = makeCode().slice(0,12)
+  assert.equal(ticketId(ticket),ticket)
 })

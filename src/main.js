@@ -7,9 +7,12 @@ const $ = selector => document.querySelector(selector)
 const dialog = $('dialog')
 const icon = name => '<i data-lucide="'+name+'"></i>'
 const artwork = '<img class="present" src="./gift.webp" width="480" height="320" alt="">'
-const field = (id,title,placeholder,type,symbol,attrs='') =>
-  '<label for="'+id+'">'+title+'</label><div class="field">'+icon(symbol)+'<input id="'+id+'" name="'+id+
+const field = (id,title,placeholder,type,symbol,attrs='',action='') => {
+  const label='<label for="'+id+'">'+title+'</label>'
+  const heading=action?'<div class="small-row code-label">'+label+action+'</div>':label
+  return heading+'<div class="field">'+icon(symbol)+'<input id="'+id+'" name="'+id+
     '" type="'+type+'" placeholder="'+placeholder+'" required '+attrs+'></div>'
+}
 const phoneField = field('phone','Телефон нөміріңіз','+7 (___) ___-__-__','tel','phone','autocomplete="tel" maxlength="25"')
 const errorBox = '<div class="error" role="alert"></div>'
 const submit = (text,symbol,style='') => '<button type="submit" class="primary '+style+'">'+icon(symbol)+text+'</button>'
@@ -22,7 +25,7 @@ const roomKey = 'santa-room:'+location.pathname
 const fragment = location.hash.slice(1)
 let room = fragment || localStorage.getItem(roomKey) || ''
 let game, uid, adminAction = false, authReady = false, badLink = false, loginMode = false
-let unsubscribe, viewKey, toastTimeout, offline = false
+let unsubscribe, stopUser, viewKey, toastTimeout, expiryTimeout, offline = false
 const mine = () => game?.members[uid]
 const isHost = () => service.isHost(room)
 const sealed = () => game?.state === 'drawn'
@@ -125,15 +128,74 @@ async function copy(text,button) {
     button.textContent='Белгіленген мәтінді көшіріңіз'
   }
 }
-function showCode(){
+function showCode(recovered=false){
   const code = service.myCode()
   if (!code) return
-  modal('Жеке кодыңыз',
+  modal(recovered ? 'Жаңа жеке кодыңыз' : 'Жеке кодыңыз',
+    (recovered?'<p>Кіру қалпына келді. Бұрынғы код жарамсыз.</p>':'')+
     '<p>Басқа құрылғыдан кіру үшін нөміріңіз бен осы код қажет. Оны сақтап қойыңыз және ешкімге жібермеңіз.</p>'+
     '<code class="dialog-code"></code><button class="secondary" id="copy-code" type="button">'+icon('copy')+'Кодты көшіру</button>',
     'Түсінікті','check',close)
   $('.dialog-code').textContent=code.match(/.{1,4}/g).join(' ')
   $('#copy-code').onclick=e=>copy(code,e.currentTarget)
+}
+function forgotCode(){
+  const number=$('#phone')?.value || ''
+  modal('Кодты қалпына келтіру',
+    '<p>Тіркелген нөміріңізді жазыңыз. Өтініш кодын әкімшіге жеке жіберіңіз. Жаңа жеке код осы браузерде ашылады.</p>'+
+    field('recovery-phone','Телефон нөміріңіз','+7 (___) ___-__-__','tel','phone','autocomplete="tel" maxlength="25"'),
+    'Өтініш кодын алу','key-round',async data=>{
+      const phone=phoneNumber(data['recovery-phone'])
+      if(!phone) throw Error('Нөмірді +7 (700) 123-45-67 үлгісімен енгізіңіз.')
+      await service.requestRecovery(room,phone)
+      close()
+      render(true)
+    })
+  $('#recovery-phone').value=number
+}
+
+function recoveryPanel(box,request) {
+  const ms=request.expires-Date.now()
+  const expired=ms<=0
+  box.innerHTML='<div class="center"><h2>'+icon('key-round')+(expired?'Өтініш мерзімі өтті':'Әкімшінің растауын күтіңіз')+'</h2>'+
+    (expired?'<p>Ескі өтінішті тоқтатып, жаңа код алыңыз.</p>':
+      '<p>Осы өтініш кодын әкімшіге жеке жіберіңіз. Код 15 минутқа жарамды.</p>'+
+      '<code id="ticket" class="dialog-code"></code><button class="secondary" id="copy-ticket">'+icon('copy')+'Өтініш кодын көшіру</button>'+
+      '<p>Әкімші растаған соң осы браузерде жаңа жеке кодыңыз ашылады.</p>')+
+    '<div class="actions">'+link('cancel-request','Өтінішті тоқтату')+'</div></div>'
+  if (!expired) {
+    $('#ticket').textContent=request.ticket.match(/.{4}/g).join(' ')
+    $('#copy-ticket').onclick=e=>copy(request.ticket,e.currentTarget)
+    expiryTimeout=setTimeout(()=>render(true),ms+50)
+  }
+  $('#cancel-request').onclick=()=>modal('Өтінішті тоқтату',
+    '<p>Бұл өтініш кодын бұдан былай растау мүмкін болмайды.</p>',
+    'Өтінішті тоқтату','x',async()=>{
+      await service.cancelRecovery(room)
+      loginMode=true
+      close()
+      render(true)
+    })
+}
+
+function reviewRequest(){
+  modal('Кіруді растау',
+    '<p>Қатысушы жеке жіберген өтініш кодын енгізіңіз. Оның жеке кодын сұрамаңыз.</p>'+
+    field('request-id','Өтініш коды','XXXX XXXX XXXX','text','key-round','autocomplete="off" autocapitalize="characters"'),
+    'Өтінішті тексеру','arrow-right',async data=>{
+      const request=await service.lookupRequest(room,data['request-id'])
+      const name=game.members[request.member]
+      if (!name) throw Error('Бұл қатысушы тізімде жоқ.')
+      modal('Кіруді растайсыз ба?',
+        '<p>Қатысушы</p><strong id="request-name" class="dialog-code"></strong>'+
+        '<p>Өтініш осы адамның сізге бұрыннан таныс нөмірінен келгенін тексеріңіз. Растасаңыз, ескі жеке коды жарамсыз болады. Жеребе өзгермейді.</p>',
+        'Иә, растаймын','check',async()=>{
+          await service.approveRecovery(room,request)
+          close()
+          toast('Расталды. Қатысушы өз браузерінен жаңа кодын көре алады.')
+        })
+      $('#request-name').textContent=name
+    })
 }
 $('#share').onclick=()=>{
   const url=invitation()
@@ -172,8 +234,10 @@ function renderControls(){
   const n=memberCount()
   panel.innerHTML='<span>'+(sealed()?'Жеребе өтті. Тіркелу жабық.':n<2?'Жеребе үшін кемінде 2 адам қажет.':'Бәрі жиналғанын тексеріңіз.')+
     '</span><div class="actions">'+link('admin-exit','Әкімші режимінен шығу')+
+    '<button type="button" class="secondary" id="review">'+icon('key-round')+'Кіруді растау</button>'+
     (sealed()?'':'<button type="button" class="primary" id="draw">'+icon('shuffle')+'Жеребені бөлу</button>')+'</div>'
   $('#admin-exit').onclick=async()=>{await service.adminLogout();render()}
+  $('#review').onclick=reviewRequest
   if(!$('#draw')) return
   $('#draw').disabled=n<2 || adminAction || offline
   $('#draw').onclick=()=>{
@@ -231,10 +295,12 @@ function renderRoster(){
 
 function renderAccount(force=false) {
   const box=$('#account')
-  const mode=!authReady || (room && !badLink && !game)?'wait':!game?'invite':mine()?sealed()?'reveal':'joined':sealed()||loginMode?'login':'join'
-  const nextKey=JSON.stringify([mode,room,uid && mine(),badLink])
+  const request=service.pendingRequest(room)
+  const mode=!authReady || (room && !badLink && !game)?'wait':!game?'invite':mine()?sealed()?'reveal':'joined':request?'pending':sealed()||loginMode?'login':'join'
+  const nextKey=JSON.stringify([mode,room,uid && mine(),badLink,request?.ticket])
   if(!force && viewKey===nextKey) return
   viewKey=nextKey
+  clearTimeout(expiryTimeout)
   if(mode==='wait'){
     box.innerHTML='<div class="waiting">Тізім жүктелуде…</div>'
   } else if(mode==='invite'){
@@ -246,15 +312,19 @@ function renderAccount(force=false) {
       if(!validRoom(value)) throw Error('Толық шақыру сілтемесін енгізіңіз.')
       connect(value)
     })
+  } else if(mode==='pending'){
+    recoveryPanel(box,request)
   } else if(mode==='join'||mode==='login'){
     const signing=mode==='login'
     box.innerHTML='<form id="entry"><h2>'+icon(signing?'key-round':'gift')+(signing?'Қайта кіру':'Ойынға қосылу')+'</h2>'+
       (signing&&sealed()?'<p class="muted">Жеребе өтті. Нәтижені көру үшін кіріңіз.</p>':'')+
       (signing?'':field('name','Атыңыз','Атыңызды жазыңыз','text','user-round','maxlength="36" autocomplete="given-name"'))+
-      phoneField+(signing?field('code','Жеке кодыңыз','XXXX XXXX XXXX XXXX','password','key-round','autocomplete="current-password"'):'')+
+      phoneField+(signing?field('code','Жеке кодыңыз','XXXX XXXX XXXX XXXX','password','key-round',
+        'autocomplete="current-password"',link('forgot','Кодымды ұмыттым')):'')+
       errorBox+submit(signing?'Кіру':'Қосылу',signing?'log-in':'arrow-right')+
       (sealed()?'':'<p class="switch">'+(signing?'Алғаш рет кірдіңіз бе? '+link('switch','Тіркелу'):'Тіркелгенсіз бе? '+link('switch','Қайта кіру'))+'</p>')+
       (uid && !mine()?'<p class="switch">'+link('exit','Аккаунттан шығу')+'</p>':'')+'</form>'
+    if($('#forgot')) $('#forgot').onclick=forgotCode
     if($('#switch')) $('#switch').onclick=()=>{
       const number=$('#phone').value
       loginMode=!signing
@@ -297,13 +367,13 @@ function renderAccount(force=false) {
       (sealed()?'<button class="primary" id="reveal">'+icon('gift')+'Кім түсті?</button>':'')+
       '<div class="actions">'+(service.myCode()?link('my-code','Жеке кодым'):'')+link('exit','Шығу')+'</div></div>'
     $('#welcome').textContent='Сәлем, '+mine()+'!'
-    if($('#my-code')) $('#my-code').onclick=showCode
+    if($('#my-code')) $('#my-code').onclick=()=>showCode()
     $('#exit').onclick=askLogout
     if($('#reveal')) $('#reveal').onclick=async e=>{
       const btn=e.currentTarget
       btn.disabled=true
       try{
-        const id=await service.reveal(room)
+        const id=await service.reveal(room,uid)
         modal('Сізге түскен адам','<div class="center">'+artwork+'<h2 id="recipient"></h2><p>Сіз осы адамның құпия Сантасысыз!</p></div>','Жасыру','lock-keyhole',close)
         $('#recipient').textContent=game.members[id]
       }catch(err){toast(message(err))}
@@ -315,7 +385,7 @@ function askLogout(){
   modal('Аккаунттан шығу','<p>Қайта кіру үшін жеке кодыңыз қажет. Оны сақтап алдыңыз ба?</p>'+
     (service.myCode()?link('before-exit','Жеке кодымды көру'):''),
     'Шығу','log-in',async()=>{await service.logout();loginMode=true;uid=undefined;render(true);close()})
-  if($('#before-exit')) $('#before-exit').onclick=showCode
+  if($('#before-exit')) $('#before-exit').onclick=()=>showCode()
 }
 function render(force=false){
   renderAccount(force)
@@ -327,10 +397,26 @@ function render(force=false){
 }
 function connect(value) {
   unsubscribe?.()
+  stopUser?.()
+  authReady=false
+  uid=undefined
   game=undefined
   loginMode=false
   badLink=!!value && !validRoom(value)
   room=validRoom(value)?value:''
+  stopUser=service.watchUser(room,(member,recovered,revoked)=>{
+    if (mine() && revoked) toast('Кіру коды жаңартылды. Жаңа жеке кодпен кіріңіз.')
+    if (uid && uid!==member && dialog.open && ($('#recipient') || $('#copy-code'))) close()
+    uid=member
+    authReady=true
+    render()
+    if (recovered) showCode(true)
+  },()=>{
+    authReady=true
+    uid=undefined
+    render()
+    toast('Аккаунтты тексеру мүмкін болмады. Бетті жаңартыңыз.')
+  })
   if(room){
     history.replaceState(null,'',base+'#'+room)
     unsubscribe=service.watch(room,(data,cache)=>{
@@ -344,12 +430,6 @@ function connect(value) {
   render(true)
 }
 decorate()
-service.watchUser(value=>{
-  if (uid && uid!==value && dialog.open) close()
-  uid=value
-  authReady=true
-  render()
-})
 window.addEventListener('hashchange',()=>location.reload())
 window.addEventListener('offline',()=>{offline=true;render()})
 window.addEventListener('online',()=>{offline=false;render()})

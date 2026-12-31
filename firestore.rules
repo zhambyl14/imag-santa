@@ -17,6 +17,13 @@ service cloud.firestore {
         return request.auth != null &&
           get(/databases/$(database)/documents/organizers/$(request.auth.uid)).data.room == room;
       }
+      function phoneRecord() {
+        return get(/databases/$(database)/documents/rooms/$(room)/phones/$(phoneKey())).data;
+      }
+      function activeMember(member) {
+        let phone = phoneRecord();
+        return phone.uid == member && phone.get('activeUid', phone.uid) == request.auth.uid;
+      }
       function isJoin() {
         let uid = request.auth.uid;
         let before = resource.data.members;
@@ -45,8 +52,40 @@ service cloud.firestore {
       allow update: if request.auth != null && resource.data.state == 'open'
         && (isJoin() || organizerChange());
 
+      // Each request is bound to the requesting Firebase session and the current
+      // grant. Approval invalidates every earlier request for the same seat.
+      match /recovery/{ticket} {
+        function validRequest() {
+          let r = request.resource.data;
+          let phone = phoneRecord();
+          return ticket.matches('^[A-HJ-NP-Z2-9]{12}$')
+            && r.keys().hasOnly(['member','hash','claimant','previous','createdAt','cancelled'])
+            && r.hash == phoneKey() && r.member == phone.uid
+            && r.claimant == request.auth.uid && r.claimant != phone.get('activeUid', phone.uid)
+            && r.previous == phone.get('grant', '')
+            && r.createdAt == request.time && r.cancelled == false
+            && r.member in get(/databases/$(database)/documents/rooms/$(room)).data.members;
+        }
+        allow create: if participant() && validRequest();
+        allow get: if organizer();
+        allow update: if participant() && resource.data.claimant == request.auth.uid
+          && resource.data.hash == phoneKey() && phoneRecord().get('grant', '') != ticket
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['cancelled'])
+          && request.resource.data.cancelled == true;
+      }
+
       match /phones/{hash} {
+        function validGrant() {
+          let next = request.resource.data;
+          let r = get(/databases/$(database)/documents/rooms/$(room)/recovery/$(next.grant)).data;
+          return next.diff(resource.data).affectedKeys().hasOnly(['activeUid','grant'])
+            && r.hash == hash && r.member == resource.data.uid && r.claimant == next.activeUid
+            && r.previous == resource.data.get('grant', '') && next.grant != r.previous
+            && r.cancelled == false && request.time < r.createdAt + duration.value(15, 'm')
+            && r.member in get(/databases/$(database)/documents/rooms/$(room)).data.members;
+        }
         allow get: if participant() && phoneKey() == hash;
+        allow update: if organizer() && validGrant();
         allow create: if participant() && phoneKey() == hash
           && request.resource.data.keys().hasOnly(['uid'])
           && request.resource.data.uid == request.auth.uid
@@ -64,7 +103,7 @@ service cloud.firestore {
             && giver in game.members && gift.to in game.members && giver != gift.to;
         }
         allow create: if organizer() && validGift();
-        allow get: if request.auth != null && request.auth.uid == giver
+        allow get: if participant() && activeMember(giver)
           && get(/databases/$(database)/documents/rooms/$(room)).data.state == 'drawn';
       }
     }

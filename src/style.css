@@ -127,6 +127,14 @@ dialog ol { padding-left:21px; font-size:16px; font-weight:680; line-height:1.5 
 dialog li { margin:12px auto; padding-left:5px }
 dialog li::marker { color:var(--red); font-weight:950 }
 .dialog-code { background:#f7ecda; padding:14px 8px; color:var(--green); font-size:18px; text-align:center; letter-spacing:1px; border-radius:12px; margin:16px auto; user-select:all; display:block; font-weight:900 }
+#request-name { overflow-wrap:anywhere; letter-spacing:0 }
+#ticket { font-size:20px; font-variant-numeric:tabular-nums }
+#request-id { text-transform:uppercase }
+.code-label { flex-wrap:wrap; gap:0 8px; margin:10px 0 4px }
+.code-label label { margin:0 }
+#forgot { min-height:32px; font-size:13px }
+.controls .secondary { background:#fffbf3 }
+.controls .secondary:hover { background:#d2eade }
 .danger { background:var(--red) }
 #toast { position:fixed; bottom:30px; left:50%; transform:translateX(-50%); border-radius:18px; padding:14px 24px; background:#123f36; color:white; font-weight:800; box-shadow:0 3px 15px #40101144; z-index:10; width:max-content; max-width:94vw; text-align:center }
 @media(max-width:1050px) {
