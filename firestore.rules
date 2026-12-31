@@ -58,7 +58,7 @@ service cloud.firestore {
         function validRequest() {
           let r = request.resource.data;
           let phone = phoneRecord();
-          return ticket.matches('^[A-HJ-NP-Z2-9]{12}$')
+          return ticket.matches('^([a-zA-Z0-9]{20}|[A-HJ-NP-Z2-9]{12})$')
             && r.keys().hasOnly(['member','hash','claimant','previous','createdAt','cancelled'])
             && r.hash == phoneKey() && r.member == phone.uid
             && r.claimant == request.auth.uid && r.claimant != phone.get('activeUid', phone.uid)
@@ -66,10 +66,25 @@ service cloud.firestore {
             && r.createdAt == request.time && r.cancelled == false
             && r.member in get(/databases/$(database)/documents/rooms/$(room)).data.members;
         }
+        function validDecision() {
+          let r = resource.data;
+          let next = request.resource.data;
+          let phone = /databases/$(database)/documents/rooms/$(room)/phones/$(r.hash);
+          return !r.cancelled && !('decision' in r)
+            && request.time < r.createdAt + duration.value(15, 'm')
+            && next.diff(r).affectedKeys().hasOnly(['decision'])
+            && get(phone).data.get('grant', '') == r.previous
+            && (next.decision == 'declined' ||
+              (next.decision == 'approved' && getAfter(phone).data.grant == ticket
+                && getAfter(phone).data.activeUid == r.claimant));
+        }
         allow create: if participant() && validRequest();
-        allow get: if organizer();
+        allow list: if organizer();
+        allow get: if (participant() && resource.data.claimant == request.auth.uid) || organizer();
+        allow update: if organizer() && validDecision();
         allow update: if participant() && resource.data.claimant == request.auth.uid
           && resource.data.hash == phoneKey() && phoneRecord().get('grant', '') != ticket
+          && !('decision' in resource.data)
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['cancelled'])
           && request.resource.data.cancelled == true;
       }
@@ -77,8 +92,10 @@ service cloud.firestore {
       match /phones/{hash} {
         function validGrant() {
           let next = request.resource.data;
-          let r = get(/databases/$(database)/documents/rooms/$(room)/recovery/$(next.grant)).data;
+          let path = /databases/$(database)/documents/rooms/$(room)/recovery/$(next.grant);
+          let r = get(path).data;
           return next.diff(resource.data).affectedKeys().hasOnly(['activeUid','grant'])
+            && !('decision' in r) && getAfter(path).data.decision == 'approved'
             && r.hash == hash && r.member == resource.data.uid && r.claimant == next.activeUid
             && r.previous == resource.data.get('grant', '') && next.grant != r.previous
             && r.cancelled == false && request.time < r.createdAt + duration.value(15, 'm')

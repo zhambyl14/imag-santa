@@ -88,7 +88,7 @@ form .switch { text-align:center; margin-top:15px; font-size:14px; font-weight:6
 .error:empty { display:none }
 .participants { display:flex; flex-direction:column }
 .panel-header { gap:8px; flex-wrap:wrap; padding-bottom:18px; border-bottom:1px dashed #e3d2c3 }
-#count { font-size:15px; border-radius:20px; background:#fbe4dc; color:#af1931; line-height:27px; text-align:center; padding:0 8px; min-width:27px; letter-spacing:0; font-weight:900 }
+#count,#request-count { font-size:15px; border-radius:20px; background:#fbe4dc; color:#af1931; line-height:27px; text-align:center; padding:0 8px; min-width:27px; letter-spacing:0; font-weight:900 }
 #roster { display:flex; flex:1; flex-direction:column; justify-content:center }
 .empty,.waiting,.center { text-align:center }
 .empty { margin:18px 0; display:grid; justify-items:center; gap:5px }
@@ -127,14 +127,21 @@ dialog ol { padding-left:21px; font-size:16px; font-weight:680; line-height:1.5 
 dialog li { margin:12px auto; padding-left:5px }
 dialog li::marker { color:var(--red); font-weight:950 }
 .dialog-code { background:#f7ecda; padding:14px 8px; color:var(--green); font-size:18px; text-align:center; letter-spacing:1px; border-radius:12px; margin:16px auto; user-select:all; display:block; font-weight:900 }
-#request-name { overflow-wrap:anywhere; letter-spacing:0 }
-#ticket { font-size:20px; font-variant-numeric:tabular-nums }
-#request-id { text-transform:uppercase }
+#inbox { position:relative; margin-bottom:18px; padding:20px 24px; border-radius:20px }
+#inbox h2 { font-size:21px }
+#inbox-note { margin-top:6px }
+#requests { padding:0; margin:0; list-style:none }
+#requests li { display:flex; align-items:center; justify-content:space-between; gap:12px; border-top:1px dashed #dfccba; padding-top:14px; margin-top:14px }
+.request-person { display:flex; align-items:center; flex-wrap:wrap; gap:5px 12px; min-width:0; overflow-wrap:anywhere }
+.request-person strong { font-size:18px; font-weight:900 }
+.request-person time { color:var(--muted); font-size:14px; font-weight:700; font-variant-numeric:tabular-nums }
+.request-actions { display:flex; gap:10px; flex:none }
+.request-actions button { width:auto; margin:0; padding:10px 15px; font-size:15px; min-height:44px }
+.request-actions .decline { color:var(--red); border-color:#ba1c3035 }
+.request-actions .decline:hover { background:#fae4dc }
 .code-label { flex-wrap:wrap; gap:0 8px; margin:10px 0 4px }
 .code-label label { margin:0 }
 #forgot { min-height:32px; font-size:13px }
-.controls .secondary { background:#fffbf3 }
-.controls .secondary:hover { background:#d2eade }
 .danger { background:var(--red) }
 #toast { position:fixed; bottom:30px; left:50%; transform:translateX(-50%); border-radius:18px; padding:14px 24px; background:#123f36; color:white; font-weight:800; box-shadow:0 3px 15px #40101144; z-index:10; width:max-content; max-width:94vw; text-align:center }
 @media(max-width:1050px) {
@@ -193,6 +200,11 @@ dialog li::marker { color:var(--red); font-weight:950 }
   dialog { padding:26px 22px }
   .controls .actions { justify-content:space-between; width:100% }
   .controls { padding:16px }
+  #inbox { padding:18px }
+  #requests li { align-items:stretch; flex-direction:column }
+  .request-person { justify-content:space-between }
+  .request-actions { gap:8px }
+  .request-actions button { flex:1; font-size:14px; padding:9px 5px }
   .controls .primary { padding:10px 14px; font-size:15px }
 }
 @media(max-width:380px) {

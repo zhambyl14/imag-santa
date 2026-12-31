@@ -26,6 +26,8 @@ const fragment = location.hash.slice(1)
 let room = fragment || localStorage.getItem(roomKey) || ''
 let game, uid, adminAction = false, authReady = false, badLink = false, loginMode = false
 let unsubscribe, stopUser, viewKey, toastTimeout, expiryTimeout, offline = false
+let stopInbox, stopDecision, inboxRoom, requests, inboxError=false, sendingRequest=false
+const deciding = new Set()
 const mine = () => game?.members[uid]
 const isHost = () => service.isHost(room)
 const sealed = () => game?.state === 'drawn'
@@ -128,11 +130,10 @@ async function copy(text,button) {
     button.textContent='Белгіленген мәтінді көшіріңіз'
   }
 }
-function showCode(recovered=false){
+function showCode(){
   const code = service.myCode()
   if (!code) return
-  modal(recovered ? 'Жаңа жеке кодыңыз' : 'Жеке кодыңыз',
-    (recovered?'<p>Кіру қалпына келді. Бұрынғы код жарамсыз.</p>':'')+
+  modal('Жеке кодыңыз',
     '<p>Басқа құрылғыдан кіру үшін нөміріңіз бен осы код қажет. Оны сақтап қойыңыз және ешкімге жібермеңіз.</p>'+
     '<code class="dialog-code"></code><button class="secondary" id="copy-code" type="button">'+icon('copy')+'Кодты көшіру</button>',
     'Түсінікті','check',close)
@@ -141,13 +142,15 @@ function showCode(recovered=false){
 }
 function forgotCode(){
   const number=$('#phone')?.value || ''
-  modal('Кодты қалпына келтіру',
-    '<p>Тіркелген нөміріңізді жазыңыз. Өтініш кодын әкімшіге жеке жіберіңіз. Жаңа жеке код осы браузерде ашылады.</p>'+
+  modal('Кіруге өтініш беру',
+    '<p>Тіркелген нөміріңізді жазыңыз. Әкімші рұқсат бергенде осы браузерде аккаунтыңыз ашылады.</p>'+
     field('recovery-phone','Телефон нөміріңіз','+7 (___) ___-__-__','tel','phone','autocomplete="tel" maxlength="25"'),
-    'Өтініш кодын алу','key-round',async data=>{
+    'Өтініш жіберу','arrow-right',async data=>{
       const phone=phoneNumber(data['recovery-phone'])
       if(!phone) throw Error('Нөмірді +7 (700) 123-45-67 үлгісімен енгізіңіз.')
-      await service.requestRecovery(room,phone)
+      sendingRequest=true
+      try { await service.requestRecovery(room,phone) }
+      finally { sendingRequest=false }
       close()
       render(true)
     })
@@ -156,46 +159,81 @@ function forgotCode(){
 
 function recoveryPanel(box,request) {
   const ms=request.expires-Date.now()
-  const expired=ms<=0
-  box.innerHTML='<div class="center"><h2>'+icon('key-round')+(expired?'Өтініш мерзімі өтті':'Әкімшінің растауын күтіңіз')+'</h2>'+
-    (expired?'<p>Ескі өтінішті тоқтатып, жаңа код алыңыз.</p>':
-      '<p>Осы өтініш кодын әкімшіге жеке жіберіңіз. Код 15 минутқа жарамды.</p>'+
-      '<code id="ticket" class="dialog-code"></code><button class="secondary" id="copy-ticket">'+icon('copy')+'Өтініш кодын көшіру</button>'+
-      '<p>Әкімші растаған соң осы браузерде жаңа жеке кодыңыз ашылады.</p>')+
-    '<div class="actions">'+link('cancel-request','Өтінішті тоқтату')+'</div></div>'
-  if (!expired) {
-    $('#ticket').textContent=request.ticket.match(/.{4}/g).join(' ')
-    $('#copy-ticket').onclick=e=>copy(request.ticket,e.currentTarget)
-    expiryTimeout=setTimeout(()=>render(true),ms+50)
+  const finish=async done=>{
+    await service.cancelRecovery(room,done)
+    loginMode=true
+    render(true)
   }
+  function ended(title){
+    clearTimeout(expiryTimeout)
+    box.innerHTML='<div class="center" role="status"><h2>'+title+'</h2>'+
+      '<p>Қажет болса, әкімшіге хабарласып, қайта өтініш беріңіз.</p>'+
+      '<button class="secondary" id="return-login">Кіру бетіне оралу</button></div>'
+    $('#return-login').onclick=()=>finish(true).catch(e=>toast(message(e)))
+  }
+  if (request.superseded) return ended('Басқа өтініш расталды')
+  if (ms<=0) return ended('Өтініш мерзімі өтті')
+  box.innerHTML='<div class="center" id="pending-request" role="status"><div class="avatar c1">'+icon('check')+'</div>'+
+    '<h2>Өтініш жіберілді</h2><p>Әкімші рұқсат бергенде аккаунтыңыз осы жерде автоматты түрде ашылады.</p>'+
+    '<p>Өтініш 15 минутқа жарамды.</p><div class="actions">'+link('cancel-request','Өтінішті тоқтату')+'</div></div>'
+  expiryTimeout=setTimeout(()=>render(true),ms+50)
+  stopDecision=service.watchDecision(room,request.ticket,()=>ended('Әкімші өтінішті қабылдамады'),
+    ()=>toast('Өтінішті тексеру мүмкін болмады. Бетті жаңартыңыз.'))
   $('#cancel-request').onclick=()=>modal('Өтінішті тоқтату',
-    '<p>Бұл өтініш кодын бұдан былай растау мүмкін болмайды.</p>',
-    'Өтінішті тоқтату','x',async()=>{
-      await service.cancelRecovery(room)
-      loginMode=true
-      close()
-      render(true)
-    })
+    '<p>Өтініш әкімші тізімінен алынады.</p>',
+    'Өтінішті тоқтату','x',async()=>{await finish(false);close()})
 }
 
-function reviewRequest(){
-  modal('Кіруді растау',
-    '<p>Қатысушы жеке жіберген өтініш кодын енгізіңіз. Оның жеке кодын сұрамаңыз.</p>'+
-    field('request-id','Өтініш коды','XXXX XXXX XXXX','text','key-round','autocomplete="off" autocapitalize="characters"'),
-    'Өтінішті тексеру','arrow-right',async data=>{
-      const request=await service.lookupRequest(room,data['request-id'])
-      const name=game.members[request.member]
-      if (!name) throw Error('Бұл қатысушы тізімде жоқ.')
-      modal('Кіруді растайсыз ба?',
-        '<p>Қатысушы</p><strong id="request-name" class="dialog-code"></strong>'+
-        '<p>Өтініш осы адамның сізге бұрыннан таныс нөмірінен келгенін тексеріңіз. Растасаңыз, ескі жеке коды жарамсыз болады. Жеребе өзгермейді.</p>',
-        'Иә, растаймын','check',async()=>{
-          await service.approveRecovery(room,request)
-          close()
-          toast('Расталды. Қатысушы өз браузерінен жаңа кодын көре алады.')
-        })
-      $('#request-name').textContent=name
-    })
+function renderInbox(){
+  const panel=$('#inbox')
+  const active=isHost() && game ? room : undefined
+  if (active!==inboxRoom) {
+    stopInbox?.()
+    inboxRoom=active
+    requests=undefined
+    inboxError=false
+    if (active) stopInbox=service.watchInbox(active,list=>{
+      requests=list
+      renderInbox()
+    },()=>{inboxError=true; renderInbox()})
+  }
+  panel.hidden=!active
+  const list=$('#requests')
+  list.replaceChildren()
+  if (!active) return
+  const visible=(requests||[]).filter(r=>game.members[r.member])
+  $('#request-count').textContent=visible.length
+  $('#inbox-note').textContent=inboxError?'Өтініштер жүктелмеді. Бетті жаңартыңыз.':
+    !requests?'Жүктелуде…':!visible.length?'Әзірге жаңа өтініш жоқ.':
+    'Нөмір SMS арқылы расталмайды. Өтінішті сол адам жібергеніне көз жеткізіңіз.'
+  for(const request of visible){
+    const item=document.createElement('li')
+    item.innerHTML='<div class="request-person"><strong></strong><time></time></div>'+
+      '<div class="request-actions"><button type="button" class="secondary decline">Қабылдамау</button>'+
+      '<button type="button" class="primary approve">Рұқсат беру</button></div>'
+    const name=game.members[request.member]
+    item.querySelector('strong').textContent=name
+    const time=item.querySelector('time')
+    const created=new Date(request.createdAt)
+    time.dateTime=created.toISOString()
+    time.textContent=created.toLocaleTimeString('kk-KZ',{hour12:false})
+    for(const button of item.querySelectorAll('button')){
+      const approve=button.classList.contains('approve')
+      button.disabled=offline||inboxError||deciding.has(request.member)
+      button.setAttribute('aria-label',name+' — '+button.textContent)
+      button.onclick=async()=>{
+        if(deciding.has(request.member)) return
+        deciding.add(request.member)
+        renderInbox()
+        try {
+          await service.decideRecovery(active,request,approve)
+          toast(approve?'Рұқсат берілді. Қатысушы автоматты түрде кіреді.':'Өтініш қабылданбады.')
+        }catch(e){toast(message(e))}
+        finally{deciding.delete(request.member);renderInbox()}
+      }
+    }
+    list.append(item)
+  }
 }
 $('#share').onclick=()=>{
   const url=invitation()
@@ -229,15 +267,14 @@ $('#host').onclick=askAdmin
 function renderControls(){
   const panel=$('#controls')
   panel.hidden=!isHost()||!game
+  renderInbox()
   $('#host span').textContent=isHost()?'Басқару':'Әкімші'
   if(panel.hidden) {panel.replaceChildren();return}
   const n=memberCount()
   panel.innerHTML='<span>'+(sealed()?'Жеребе өтті. Тіркелу жабық.':n<2?'Жеребе үшін кемінде 2 адам қажет.':'Бәрі жиналғанын тексеріңіз.')+
     '</span><div class="actions">'+link('admin-exit','Әкімші режимінен шығу')+
-    '<button type="button" class="secondary" id="review">'+icon('key-round')+'Кіруді растау</button>'+
     (sealed()?'':'<button type="button" class="primary" id="draw">'+icon('shuffle')+'Жеребені бөлу</button>')+'</div>'
   $('#admin-exit').onclick=async()=>{await service.adminLogout();render()}
-  $('#review').onclick=reviewRequest
   if(!$('#draw')) return
   $('#draw').disabled=n<2 || adminAction || offline
   $('#draw').onclick=()=>{
@@ -295,12 +332,14 @@ function renderRoster(){
 
 function renderAccount(force=false) {
   const box=$('#account')
-  const request=service.pendingRequest(room)
+  const request=!sendingRequest && service.pendingRequest(room)
   const mode=!authReady || (room && !badLink && !game)?'wait':!game?'invite':mine()?sealed()?'reveal':'joined':request?'pending':sealed()||loginMode?'login':'join'
-  const nextKey=JSON.stringify([mode,room,uid && mine(),badLink,request?.ticket])
+  const nextKey=JSON.stringify([mode,room,uid && mine(),badLink,request?.ticket,request?.superseded])
   if(!force && viewKey===nextKey) return
   viewKey=nextKey
   clearTimeout(expiryTimeout)
+  stopDecision?.()
+  stopDecision=undefined
   if(mode==='wait'){
     box.innerHTML='<div class="waiting">Тізім жүктелуде…</div>'
   } else if(mode==='invite'){
@@ -410,7 +449,10 @@ function connect(value) {
     uid=member
     authReady=true
     render()
-    if (recovered) showCode(true)
+    if (recovered) {
+      if (dialog.open && ($('#recovery-phone') || $('#cancel-request'))) close()
+      toast('Әкімші рұқсат берді. Аккаунтыңыз ашылды.')
+    }
   },()=>{
     authReady=true
     uid=undefined

@@ -1,6 +1,6 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
-import {checkName, draw, normalizeName, phoneNumber, makeCode, accountEmail, memberFor, ticketId} from '../src/game.js'
+import {checkName, draw, normalizeName, phoneNumber, makeCode, accountEmail, memberFor, pendingRecoveries, recoveryMs} from '../src/game.js'
 
 test('group size, uniqueness and exclusion of self', () => {
   assert.throws(() => draw([]))
@@ -52,10 +52,20 @@ test('only the current login can use the original seat after each recovery', () 
     assert.equal(memberFor(activeUid,phone),'original')
   }
 })
-test('approval accepts a formatted ticket and rejects private codes and paths', () => {
-  assert.equal(ticketId(' abcd efgh-jk23 '),'ABCDEFGHJK23')
-  for (const value of ['','000000000000','ABCD/EFGHABCD','ABCDEFGHJKL',makeCode()])
-    assert.throws(()=>ticketId(value))
-  const ticket = makeCode().slice(0,12)
-  assert.equal(ticketId(ticket),ticket)
+test('inbox omits expired, declined and cancelled requests and sorts oldest first', () => {
+  const now=10*recoveryMs
+  const first={member:'A',previous:'',createdAt:now-recoveryMs+1}
+  const second={member:'B',previous:'',createdAt:now}
+  const all=[second,first,{...first,cancelled:true},{...second,decision:'declined'},
+    {...first,createdAt:now-recoveryMs}]
+  assert.deepEqual(pendingRecoveries(all,now),[first,second])
+  assert.deepEqual(pendingRecoveries(all,now+1),[second])
+})
+
+test('one approval invalidates only requests for the same person and previous login', () => {
+  const approved={member:'A',ticket:'new',previous:'',createdAt:0,decision:'approved'}
+  const concurrent={member:'A',previous:'',createdAt:2}
+  const other={member:'B',previous:'',createdAt:3}
+  const next={member:'A',previous:'new',createdAt:5}
+  assert.deepEqual(pendingRecoveries([approved,concurrent,other,next],recoveryMs+1),[other,next])
 })

@@ -1,9 +1,10 @@
 import {initializeApp} from 'firebase/app'
 import {initializeAuth, browserLocalPersistence, inMemoryPersistence, createUserWithEmailAndPassword,
   signInWithEmailAndPassword, signOut, onAuthStateChanged, deleteUser} from 'firebase/auth'
-import {getFirestore, doc, getDocFromServer, runTransaction, onSnapshot, FieldPath, serverTimestamp, updateDoc} from 'firebase/firestore'
+import {getFirestore, doc, getDocFromServer, runTransaction, onSnapshot, FieldPath, serverTimestamp, updateDoc,
+  collection, query, where} from 'firebase/firestore'
 import config from './firebase.json'
-import {accountEmail, checkName, draw, makeCode, memberFor, recoveryMs, ticketId} from './game.js'
+import {accountEmail, checkName, draw, makeCode, memberFor, recoveryMs, pendingRecoveries} from './game.js'
 
 const app = initializeApp(config)
 const auth = initializeAuth(app, {persistence:browserLocalPersistence})
@@ -25,8 +26,12 @@ export function watchUser(room,fn,fail){
       if (auth.currentUser?.uid !== user.uid || snap.metadata.fromCache || snap.metadata.hasPendingWrites) return
       const member = memberFor(user.uid,snap.data())
       const grant = snap.data()?.grant
-      const approved = !!(member && grant && pendingRequest(room)?.ticket === grant)
+      const pending=pendingRequest(room)
+      const approved = !!(member && grant && pending?.ticket === grant)
       if (approved) localStorage.removeItem(pendingKey(room,user.uid))
+      else if (pending && pending.previous !== undefined && pending.previous !== (grant || '')) {
+        localStorage.setItem(pendingKey(room,user.uid),JSON.stringify({...pending,superseded:true}))
+      }
       fn(member,approved,!member)
     },fail)
   })
@@ -85,23 +90,23 @@ export async function requestRecovery(room,number) {
     if (memberFor(user.uid,phone)) throw Error('Алдымен осы құрылғыдағы аккаунттан шығыңыз.')
     await logout()
   }
-  // The new private code stays on this device. The organizer gets only a separate ticket.
+  // Only the requesting browser keeps the new login. The document ID stays internal.
   const password=makeCode()
   const email=await accountEmail(room,number,password)
   const {user}=await createUserWithEmailAndPassword(auth,email,password)
-  const ticket=makeCode().slice(0,12)
-  const requestRef=doc(ref(room),'recovery',ticket)
+  const requestRef=doc(collection(ref(room),'recovery'))
   const storageKey=pendingKey(room,user.uid)
   try {
     localStorage.setItem(key(user.uid),password)
-    localStorage.setItem(storageKey,JSON.stringify({ticket,expires:Date.now()+recoveryMs}))
     await runTransaction(db,async tx=>{
       const phone=(await tx.get(phoneRefFor(room,user))).data()
       const game=(await tx.get(ref(room))).data()
       if (!phone || !game?.members[phone.uid]) throw Error('Тіркелген нөміріңіз бен шақыру сілтемесін тексеріңіз.')
+      const previous=phone.grant || ''
+      localStorage.setItem(storageKey,JSON.stringify({ticket:requestRef.id,previous,expires:Date.now()+recoveryMs}))
       tx.set(requestRef,{
         member:phone.uid, hash:email.split('@')[0], claimant:user.uid,
-        previous:phone.grant || '', createdAt:serverTimestamp(), cancelled:false
+        previous, createdAt:serverTimestamp(), cancelled:false
       })
     })
   } catch (e) {
@@ -112,33 +117,53 @@ export async function requestRecovery(room,number) {
   }
 }
 
-export async function cancelRecovery(room) {
+export async function cancelRecovery(room,finished=false) {
   const id=auth.currentUser.uid
   const {ticket}=pendingRequest(room)
-  await updateDoc(doc(ref(room),'recovery',ticket),{cancelled:true})
+  if (!finished) await updateDoc(doc(ref(room),'recovery',ticket),{cancelled:true})
+  if (auth.currentUser?.uid!==id || pendingRequest(room)?.ticket!==ticket) return
   localStorage.removeItem(pendingKey(room,id))
   await logout()
 }
 
-function checkTicket(snapshot) {
-  const request = snapshot.data()
-  if (!request || request.cancelled) throw Error('Өтініш табылмады. Кодты тексеріңіз.')
-  if (request.createdAt.toMillis()+recoveryMs <= Date.now()) throw Error('Өтініштің мерзімі өтті. Қатысушы жаңа өтініш жасасын.')
-  return request
+export function watchDecision(room,ticket,onDeclined,fail) {
+  return onSnapshot(doc(ref(room),'recovery',ticket),snap=>{
+    if (!snap.metadata.hasPendingWrites && snap.data()?.decision==='declined') onDeclined()
+  },err=>{if(pendingRequest(room)?.ticket===ticket) fail(err)})
 }
-export async function lookupRequest(room,code) {
-  const ticket=ticketId(code)
-  const snap=await getDocFromServer(doc(ref(room,adminDB),'recovery',ticket))
-  return {ticket,member:checkTicket(snap).member}
+
+export function watchInbox(room,update,fail) {
+  // Keep one extra expiry window so an earlier approval hides its concurrent siblings.
+  const recent=query(collection(ref(room,adminDB),'recovery'),
+    where('createdAt','>=',new Date(Date.now()-2*recoveryMs)))
+  let timer
+  const stop=onSnapshot(recent,{includeMetadataChanges:true},snapshot=>{
+    if (snapshot.metadata.hasPendingWrites || snapshot.metadata.fromCache) return
+    const requests=snapshot.docs.map(d=>{
+      const {member,previous,createdAt,cancelled,decision}=d.data()
+      return {ticket:d.id,member,previous,createdAt:createdAt.toMillis(),cancelled,decision}
+    })
+    function refresh(){
+      clearTimeout(timer)
+      const pending=pendingRecoveries(requests)
+      update(pending)
+      if (pending.length) timer=setTimeout(refresh,Math.max(50,pending[0].createdAt+recoveryMs-Date.now()+50))
+    }
+    refresh()
+  },err=>{clearTimeout(timer); fail(err)})
+  return ()=>{clearTimeout(timer);stop()}
 }
-export async function approveRecovery(room,{ticket,member}) {
+
+export async function decideRecovery(room,{ticket,member},approve) {
   const roomRef=ref(room,adminDB)
+  const requestRef=doc(roomRef,'recovery',ticket)
   try {
     await runTransaction(adminDB,async tx=>{
-      const r=checkTicket(await tx.get(doc(roomRef,'recovery',ticket)))
-      if (member!==r.member) throw Error('Өтініш өзгерді. Қайта тексеріңіз.')
-      // Firestore validates the previous grant and expiry, even for concurrent approvals.
-      tx.update(doc(roomRef,'phones',r.hash),{activeUid:r.claimant,grant:ticket})
+      const r=(await tx.get(requestRef)).data()
+      if (!r || r.cancelled || r.decision || member!==r.member) throw Error('Өтініш енді қолжетімді емес.')
+      if (r.createdAt.toMillis()+recoveryMs<=Date.now()) throw Error('Өтініштің мерзімі өтті.')
+      tx.update(requestRef,{decision:approve?'approved':'declined'})
+      if (approve) tx.update(doc(roomRef,'phones',r.hash),{activeUid:r.claimant,grant:ticket})
     })
   } catch (e) {
     if (e.code==='permission-denied') throw Error('Өтініш қолданылған немесе мерзімі өткен. Қажет болса, жаңа өтініш жасаңыз.')

@@ -41,12 +41,6 @@ export function makeCode() {
   return Array.from({length: 16}, () => alphabet[randomIndex(alphabet.length)]).join('')
 }
 
-export function ticketId(value) {
-  const id = value.replace(/[\s-]/g,'').toUpperCase()
-  if (!/^[A-HJ-NP-Z2-9]{12}$/.test(id)) throw Error('12 таңбалы өтініш кодын енгізіңіз.')
-  return id
-}
-
 // A replacement login inherits the original roster ID, never a new gift.
 export function memberFor(accountId, phone) {
   if (!phone) return accountId
@@ -54,6 +48,12 @@ export function memberFor(accountId, phone) {
 }
 
 export const recoveryMs = 15 * 60 * 1000
+
+export function pendingRecoveries(requests,now=Date.now()) {
+  const consumed = new Set(requests.filter(r=>r.decision==='approved').map(r=>r.member+':'+r.previous))
+  return requests.filter(r=>!r.cancelled && !r.decision && r.createdAt+recoveryMs>now
+    && !consumed.has(r.member+':'+r.previous)).sort((a,b)=>a.createdAt-b.createdAt)
+}
 
 async function digest(input) {
   const bytes = new TextEncoder().encode(input)
